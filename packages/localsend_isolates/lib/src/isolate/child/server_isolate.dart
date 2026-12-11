@@ -14,6 +14,8 @@ import 'package:localsend_isolates/src/task/server/file_saver.dart';
 import 'package:localsend_isolates/src/task/server/http_server.dart';
 import 'package:localsend_isolates/util/android_channel.dart';
 import 'package:localsend_isolates/util/future_queue.dart';
+import 'package:localsend_isolates/util/ohos_channel.dart';
+import 'package:localsend_isolates/util/platform_uri.dart';
 import 'package:localsend_isolates/util/rust.dart';
 import 'package:logging/logging.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -134,9 +136,11 @@ class HttpServerPrepareDownloadDecisionTask implements BaseHttpServerTask {
 }
 
 /// Answers a pending [HttpServerWebFileDownloadEvent] with the source the file
-/// content should be read from: either a file [path] or a readable [fileDescriptor] (Android).
+/// content should be read from: either a file [path] or a readable
+/// [fileDescriptor] (Android/OHOS).
 ///
-/// The file is read and streamed by the Rust server itself.
+/// The file is read and streamed by the Rust server itself. Ownership of
+/// [fileDescriptor] transfers to Rust; Dart does not close it.
 class HttpServerFileDownloadTargetTask implements BaseHttpServerTask {
   final String sessionId;
   final String fileId;
@@ -363,6 +367,10 @@ class _ReceiveSession {
   /// files of the session.
   final Set<String> createdDirectories = {};
 
+  /// Actual OHOS document URIs for the created relative directories. Native
+  /// createDirectory results take precedence over derived child URIs.
+  final Map<String, String> ohosDirectoryUris = {};
+
   /// One queue per file ID, so that uploads of the same file do not overlap.
   ///
   /// A sender may upload the same file again after it was rejected because of
@@ -374,6 +382,11 @@ class _ReceiveSession {
   /// Remembered so that another attempt at the same file overwrites it instead
   /// of being saved next to it under a numbered name.
   final Map<String, FileSaveTarget> targets = {};
+
+  /// Set when the session is replaced, cancelled or ended. Queued upload jobs
+  /// check this before creating files so cancellation cannot leave behind new
+  /// destinations after the user stopped receiving.
+  bool cancelled = false;
 
   _ReceiveSession(this.config);
 }
@@ -465,6 +478,7 @@ Future<void> setupHttpServerIsolate(
                 case RsServerEvent_PrepareUpload(:final sessionId, :final ip, :final info, :final senderFingerprint, :final files):
                   // The Rust server is the authority on the single-session
                   // invariant: a new request means the old session is over.
+                  holder.session?.cancelled = true;
                   holder.session = null;
                   emit(
                     HttpServerPrepareUploadEvent(
@@ -492,6 +506,9 @@ Future<void> setupHttpServerIsolate(
                     () => FutureQueue(onError: (e, st) => _logger.severe('Unexpected error while receiving file $fileId', e, st)),
                   );
                   queue.add(() async {
+                    if (session.cancelled || holder.session != session) {
+                      return;
+                    }
                     emit(
                       HttpServerFileUploadEvent(
                         sessionId: sessionId,
@@ -511,6 +528,7 @@ Future<void> setupHttpServerIsolate(
                   });
                 case RsServerEvent_SessionEnd(:final sessionId, :final reason):
                   if (holder.session?.config.sessionId == sessionId) {
+                    holder.session?.cancelled = true;
                     holder.session = null;
                   }
                   emit(
@@ -565,6 +583,7 @@ Future<void> setupHttpServerIsolate(
           }
           return;
         case HttpServerStopTask _:
+          ref.read(_receiveSessionProvider).session?.cancelled = true;
           ref.read(_receiveSessionProvider).session = null;
           await ref.read(httpServerProvider).stop();
           sendToMain(
@@ -583,6 +602,7 @@ Future<void> setupHttpServerIsolate(
         case HttpServerCancelSessionTask cancelTask:
           final holder = ref.read(_receiveSessionProvider);
           if (holder.session?.config.sessionId == cancelTask.sessionId) {
+            holder.session?.cancelled = true;
             holder.session = null;
           }
           await ref.read(httpServerProvider).cancelSession(sessionId: cancelTask.sessionId);
@@ -652,7 +672,12 @@ Future<void> _handleFileUpload({
 
   _logger.info('Saving ${dartFile.fileName}');
 
+  if (session.cancelled) {
+    return;
+  }
+
   final FileSaveTarget target;
+  var handedToRust = false;
   try {
     // A previous attempt at this file already picked a destination, which this
     // attempt overwrites instead of creating a numbered version.
@@ -665,6 +690,7 @@ Future<void> _handleFileUpload({
             fileName: desiredName,
             saveToGallery: shouldSaveToGallery,
             createdDirectories: session.createdDirectories,
+            ohosDirectoryUris: session.ohosDirectoryUris,
             androidSdkInt: config.androidSdkInt,
           );
     session.targets[fileId] = target;
@@ -684,7 +710,10 @@ Future<void> _handleFileUpload({
   }
 
   try {
-    // The Rust server writes the file and reports the progress.
+    // The Rust server writes the file and reports the progress. The descriptor
+    // is owned by Rust once respondFileUpload is invoked, even if the pending
+    // responder was already removed on the Rust side.
+    handedToRust = true;
     final progressStream = ref
         .read(httpServerProvider)
         .respondFileUpload(
@@ -709,6 +738,12 @@ Future<void> _handleFileUpload({
     _logger.severe('Failed to save file', e, st);
     emitFailed(e);
     return;
+  } finally {
+    if (!handedToRust && target.fileDescriptor != null && isOhosOperatingSystem) {
+      // Only reachable if building the FRB call failed before ownership moved.
+      // Rust's OwnedFd handles all failures after the call starts.
+      await closeOhosFdBestEffort(target.fileDescriptor!);
+    }
   }
 
   try {
@@ -721,6 +756,7 @@ Future<void> _handleFileUpload({
         fileName: desiredName,
         isImage: isImage,
         createdDirectories: session.createdDirectories,
+        ohosDirectoryUris: session.ohosDirectoryUris,
       );
     } else {
       filePath = target.displayPath;

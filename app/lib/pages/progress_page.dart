@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
@@ -11,6 +11,8 @@ import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/util/native/channel/ohos_channel.dart';
+import 'package:localsend_app/util/native/ohos_platform.dart';
 import 'package:localsend_app/util/native/open_file.dart';
 import 'package:localsend_app/util/native/open_folder.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
@@ -69,6 +71,20 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
   /// so there is no reason to also keep the screen on.
   bool get _useWakelock => checkPlatformIsNot([TargetPlatform.android]);
 
+  Future<void> _setWakelock({required bool enabled}) async {
+    if (isOhosPlatform) {
+      try {
+        await setOhosKeepScreenOn(enabled);
+      } catch (_) {
+        // The window setting is optional; transfers continue without it.
+      }
+    } else if (enabled) {
+      await WakelockPlus.enable();
+    } else {
+      await WakelockPlus.disable();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -77,7 +93,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_useWakelock) {
         try {
-          unawaited(WakelockPlus.enable());
+          unawaited(_setWakelock(enabled: true));
         } catch (_) {}
 
         // Poll for completion and disable the wakelock once.
@@ -90,7 +106,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
           if (finished) {
             timer.cancel();
             try {
-              unawaited(WakelockPlus.disable());
+              unawaited(_setWakelock(enabled: false));
             } catch (_) {}
           }
         });
@@ -186,7 +202,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
     TaskbarHelper.clearProgressBar(); // ignore: discarded_futures
     if (_useWakelock) {
       try {
-        WakelockPlus.disable(); // ignore: discarded_futures
+        _setWakelock(enabled: false); // ignore: discarded_futures
       } catch (_) {}
     }
   }

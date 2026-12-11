@@ -528,6 +528,14 @@ impl RsHttpServer {
         file_size: u64,
     ) {
         let result = async {
+            // Take ownership before the pending lookup and every `?` below.
+            // If the request was cancelled while Dart was opening the target,
+            // the descriptor must still be closed when this future returns.
+            let owned_fd = match file_descriptor {
+                Some(fd) => Some(crate::util::fd::owned_fd(fd)?),
+                None => None,
+            };
+
             let Some(target_tx) = self
                 .pending_uploads
                 .lock()
@@ -562,7 +570,7 @@ impl RsHttpServer {
             });
 
             let (result_tx, result_rx) = oneshot::channel::<Result<(), String>>();
-            let target = resolve_upload_target(path, file_descriptor, result_tx, progress_tx)?;
+            let target = resolve_upload_target(path, owned_fd, result_tx, progress_tx)?;
 
             target_tx
                 .send(target)
@@ -638,7 +646,10 @@ impl RsHttpServer {
             return Err(anyhow::anyhow!("No pending file download for this file"));
         };
 
-        let content = resolve_file_content(path, file_descriptor)?;
+        let content = resolve_file_content(path, match file_descriptor {
+            Some(fd) => Some(crate::util::fd::owned_fd(fd)?),
+            None => None,
+        })?;
 
         content_tx
             .send(content)
@@ -704,55 +715,60 @@ async fn recv_opt<T>(rx: &mut Option<mpsc::Receiver<T>>) -> Option<T> {
 
 fn resolve_upload_target(
     path: Option<String>,
-    file_descriptor: Option<i32>,
+    owned_fd: Option<crate::util::fd::OwnedFd>,
     result_tx: oneshot::Sender<Result<(), String>>,
     progress_tx: mpsc::Sender<u64>,
 ) -> anyhow::Result<FileUploadTarget> {
-    match (path, file_descriptor) {
+    match (path, owned_fd) {
         (Some(path), None) => Ok(FileUploadTarget::Path {
             path: path.into(),
             result_tx,
             progress_tx: Some(progress_tx),
         }),
-        (None, Some(file_descriptor)) => {
-            #[cfg(target_os = "android")]
+        (None, Some(fd)) => {
+            #[cfg(any(target_os = "android", target_env = "ohos"))]
             {
                 Ok(FileUploadTarget::Fd {
-                    fd: file_descriptor,
+                    fd,
                     result_tx,
                     progress_tx: Some(progress_tx),
                 })
             }
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(any(target_os = "android", target_env = "ohos")))]
             {
-                let _ = (file_descriptor, result_tx, progress_tx);
+                let _ = (fd, result_tx, progress_tx);
                 Err(anyhow::anyhow!(
-                    "File descriptors are only supported on Android"
+                    "File descriptors are only supported on Android/OHOS"
                 ))
             }
         }
-        _ => Err(anyhow::anyhow!(
-            "Exactly one upload target must be provided"
-        )),
+        (None, None) => {
+            let _ = (result_tx, progress_tx);
+            Err(anyhow::anyhow!("Exactly one upload target must be provided"))
+        }
+        (Some(_), Some(_)) => {
+            let _ = (result_tx, progress_tx);
+            Err(anyhow::anyhow!("Exactly one upload target must be provided"))
+        }
     }
 }
 
 fn resolve_file_content(
     path: Option<String>,
-    file_descriptor: Option<i32>,
+    owned_fd: Option<crate::util::fd::OwnedFd>,
 ) -> anyhow::Result<FileContent> {
-    match (path, file_descriptor) {
+    match (path, owned_fd) {
         (Some(path), None) => Ok(FileContent::Path(path.into())),
-        (None, Some(file_descriptor)) => {
-            #[cfg(target_os = "android")]
+        (None, Some(fd)) => {
+            #[cfg(any(target_os = "android", target_env = "ohos"))]
             {
-                Ok(FileContent::Fd(file_descriptor))
+                Ok(FileContent::Fd(fd))
             }
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(any(target_os = "android", target_env = "ohos")))]
             {
-                let _ = file_descriptor;
+                let _ = fd;
                 Err(anyhow::anyhow!(
-                    "File descriptors are only supported on Android"
+                    "File descriptors are only supported on Android/OHOS"
                 ))
             }
         }

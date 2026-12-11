@@ -3,6 +3,8 @@ import 'dart:isolate';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
+import 'package:localsend_app/util/native/directories.dart';
+import 'package:localsend_app/util/native/ohos_platform.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
 import 'package:localsend_isolates/util/logger.dart';
@@ -32,7 +34,11 @@ Future<void> _clear(RootIsolateToken token) async {
   final futures = (
     FilePicker.clearTemporaryFiles(),
     PhotoManager.clearFileCache(),
-    checkPlatform([TargetPlatform.iOS, TargetPlatform.android]) ? getTemporaryDirectory().then(clearTemporaryCacheFiles) : Future.value(),
+    checkPlatform([TargetPlatform.iOS, TargetPlatform.android])
+        ? getTemporaryDirectory().then(clearTemporaryCacheFiles)
+        : isOhosPlatform
+        ? getCacheDirectory().then(Directory.new).then(clearTemporaryCacheFiles)
+        : Future.value(),
     checkPlatform([TargetPlatform.iOS])
         ? PathProviderFoundation()
               .getContainerPath(

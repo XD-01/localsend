@@ -5,6 +5,8 @@ import 'package:localsend_isolates/rust/api/filename.dart' as rust_filename;
 import 'package:localsend_isolates/util/android_channel.dart' as android_channel;
 import 'package:localsend_isolates/util/content_uri_helper.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
+import 'package:localsend_isolates/util/ohos_channel.dart' as ohos_channel;
+import 'package:localsend_isolates/util/platform_uri.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
@@ -12,16 +14,18 @@ final _logger = Logger('FileSaver');
 
 /// Where an incoming file should be written to.
 /// The actual writing is done by the Rust server which receives either a
-/// plain file [path] or a writable [fileDescriptor] (Android SAF).
+/// plain file [path] or a writable [fileDescriptor] (Android SAF or OHOS
+/// document).
 class FileSaveTarget {
   /// The path to write the file to. `null` when [fileDescriptor] is used.
   final String? path;
 
-  /// A writable file descriptor (Android SAF). `null` when [path] is used.
+  /// A writable file descriptor owned by Rust after it is passed to the
+  /// server. Dart does not close it. `null` when [path] is used.
   final int? fileDescriptor;
 
-  /// The path or content URI of the destination, used for the history
-  /// and to locate the file after it has been written.
+  /// The filesystem path, Android content URI or OHOS document URI of the
+  /// destination, used for the history and to locate the file after writing.
   final String displayPath;
 
   FileSaveTarget({
@@ -39,13 +43,16 @@ class FileSaveTarget {
 ///
 /// On Android, destinations that cannot be written directly (SAF content URIs
 /// and SD cards) are created via the Storage Access Framework and a writable
-/// file descriptor is returned instead of a path.
+/// file descriptor is returned instead of a path. OHOS `file://` document
+/// directories use the equivalent native create/open bridge. Ordinary
+/// filesystem paths on both platforms keep using [path].
 Future<FileSaveTarget> prepareFileSaveTarget({
   required String destinationDirectory,
   required String cacheDirectory,
   required String fileName,
   required bool saveToGallery,
   required Set<String> createdDirectories,
+  Map<String, String>? ohosDirectoryUris,
   int? androidSdkInt,
 }) async {
   final parentDirectory = saveToGallery ? cacheDirectory : destinationDirectory;
@@ -54,7 +61,22 @@ Future<FileSaveTarget> prepareFileSaveTarget({
     parentDirectory: parentDirectory,
     fileName: fileName,
     createdDirectories: createdDirectories,
+    ohosDirectoryUris: ohosDirectoryUris,
   );
+
+  if (!saveToGallery && isOhosOperatingSystem && documentUri != null) {
+    _logger.info('Using OHOS document storage to save file to $documentUri as $finalName');
+    final createdFile = await ohos_channel.createOhosFile(
+      parentUri: documentUri,
+      fileName: finalName,
+    );
+    return FileSaveTarget(
+      path: null,
+      // Ownership transfers to Rust; Dart does not close this descriptor.
+      fileDescriptor: createdFile.fileDescriptor,
+      displayPath: createdFile.uri,
+    );
+  }
 
   // When saveToGallery is enabled, the cache directory is used so SAF is not needed
   if (!saveToGallery && androidSdkInt != null) {
@@ -102,12 +124,16 @@ Future<FileSaveTarget> reopenFileSaveTarget(FileSaveTarget target) async {
     return target;
   }
 
-  // The descriptor of the previous attempt was consumed by it, so the SAF
-  // document has to be opened again.
+  // The descriptor of the previous attempt was consumed by Rust, so the
+  // Android SAF / OHOS document has to be opened again. Ownership of the new
+  // descriptor also transfers to Rust; Dart does not close it.
   _logger.info('Reopening ${target.displayPath}');
+  final fileDescriptor = isOhosOperatingSystem
+      ? await ohos_channel.openOhosFileForWriting(uri: target.displayPath)
+      : await android_channel.openFileForWritingAndroid(uri: target.displayPath);
   return FileSaveTarget(
     path: null,
-    fileDescriptor: await android_channel.openFileForWritingAndroid(uri: target.displayPath),
+    fileDescriptor: fileDescriptor,
     displayPath: target.displayPath,
   );
 }
@@ -122,36 +148,116 @@ Future<FileSaveTarget> reopenFileSaveTarget(FileSaveTarget target) async {
 ///
 /// Returns (savedToGallery, filePath):
 /// - savedToGallery: true if saved to gallery, false if saved to directory
-/// - filePath: absolute path to file (null when saved to gallery)
+/// - filePath: absolute path or OHOS document URI (null when saved to gallery)
 Future<(bool, String?)> saveCachedFileToGallery({
   required String cachedPath,
   required String destinationDirectory,
   required String fileName,
   required bool isImage,
   required Set<String> createdDirectories,
+  Map<String, String>? ohosDirectoryUris,
 }) async {
-  try {
-    isImage ? await Gal.putImage(cachedPath) : await Gal.putVideo(cachedPath);
-  } on GalException catch (e) {
-    _logger.warning('Could not save to gallery (${e.type.name}), moving to destination directory', e);
+  if (isOhosOperatingSystem) {
+    var savedToGallery = false;
+    try {
+      savedToGallery = await ohos_channel.saveOhosToGallery(
+        path: cachedPath,
+        fileName: fileName.fileName,
+        isImage: isImage,
+      );
+    } catch (e, st) {
+      // A rejected dialog, an unsupported format or a missing bridge method
+      // must not discard the fully received cache file.
+      _logger.warning('OHOS gallery save failed; using the destination directory instead', e, st);
+    }
 
-    final (fallbackPath, _, _) = await digestFilePathAndPrepareDirectory(
-      parentDirectory: destinationDirectory,
+    if (savedToGallery) {
+      await _deleteCachedFile(cachedPath);
+      return (true, null);
+    }
+
+    final fallbackUri = await _copyCachedOhosFileToDestination(
+      cachedPath: cachedPath,
+      destinationDirectory: destinationDirectory,
       fileName: fileName,
-      createdDirectories: createdDirectories,
     );
+    if (fallbackUri != null) {
+      await _deleteCachedFile(cachedPath);
+      return (false, fallbackUri);
+    }
+  } else {
+    try {
+      isImage ? await Gal.putImage(cachedPath) : await Gal.putVideo(cachedPath);
+    } on GalException catch (e) {
+      _logger.warning('Could not save to gallery (${e.type.name}), moving to destination directory', e);
+      return _moveCachedFileToPath(
+        cachedPath: cachedPath,
+        destinationDirectory: destinationDirectory,
+        fileName: fileName,
+        createdDirectories: createdDirectories,
+      );
+    }
 
-    _logger.info('Moving file from $cachedPath to $fallbackPath');
-    await File(cachedPath).rename(fallbackPath);
-    return (false, fallbackPath);
+    await _deleteCachedFile(cachedPath);
+    return (true, null);
   }
 
+  // This path is used when OHOS gallery saving was rejected and the selected
+  // destination is an ordinary sandbox path rather than a document URI.
+  return _moveCachedFileToPath(
+    cachedPath: cachedPath,
+    destinationDirectory: destinationDirectory,
+    fileName: fileName,
+    createdDirectories: createdDirectories,
+    ohosDirectoryUris: ohosDirectoryUris,
+  );
+}
+
+Future<(bool, String?)> _moveCachedFileToPath({
+  required String cachedPath,
+  required String destinationDirectory,
+  required String fileName,
+  required Set<String> createdDirectories,
+  Map<String, String>? ohosDirectoryUris,
+}) async {
+  final (fallbackPath, _, _) = await digestFilePathAndPrepareDirectory(
+    parentDirectory: destinationDirectory,
+    fileName: fileName,
+    createdDirectories: createdDirectories,
+    ohosDirectoryUris: ohosDirectoryUris,
+  );
+
+  _logger.info('Moving file from $cachedPath to $fallbackPath');
+  await File(cachedPath).rename(fallbackPath);
+  return (false, fallbackPath);
+}
+
+Future<String?> _copyCachedOhosFileToDestination({
+  required String cachedPath,
+  required String destinationDirectory,
+  required String fileName,
+}) async {
+  if (!isOhosDocumentUri(destinationDirectory)) {
+    return null;
+  }
+
+  final components = sanitizeRelativeName(fileName);
+  final directoryParts = components.take(components.length - 1).toList();
+  final copied = await ohos_channel.copyOhosToDirectory(
+    sourcePath: cachedPath,
+    parentUri: destinationDirectory,
+    fileName: components.last,
+    relativePath: directoryParts.isEmpty ? null : directoryParts.join('/'),
+  );
+  return copied.uri;
+}
+
+Future<void> _deleteCachedFile(String cachedPath) async {
   try {
     await File(cachedPath).delete();
   } catch (e) {
-    _logger.warning('Could not delete cached file after saving to gallery', e);
+    _logger.warning('Could not delete cached file after saving it', e);
   }
-  return (true, null);
 }
 
 /// Turns the peer-supplied [fileName] into a relative name that stays inside
@@ -198,9 +304,19 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
   required String parentDirectory,
   required String fileName,
   required Set<String> createdDirectories,
+  Map<String, String>? ohosDirectoryUris,
 }) async {
   final components = sanitizeRelativeName(fileName);
   fileName = components.join('/');
+
+  if (isOhosDocumentUri(parentDirectory)) {
+    return _prepareOhosDocumentDestination(
+      rootUri: parentDirectory,
+      components: components,
+      createdDirectories: createdDirectories,
+      directoryUris: ohosDirectoryUris,
+    );
+  }
 
   if (parentDirectory.startsWith('content://')) {
     final String documentUri;
@@ -246,6 +362,45 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
     counter++;
   } while (await FileSystemEntity.type(destinationPath, followLinks: false) != FileSystemEntityType.notFound);
   return (destinationPath, null, p.basename(destinationPath));
+}
+
+Future<(String, String?, String)> _prepareOhosDocumentDestination({
+  required String rootUri,
+  required List<String> components,
+  required Set<String> createdDirectories,
+  Map<String, String>? directoryUris,
+}) async {
+  var parentUri = rootUri;
+  var relativeDirectory = '';
+  for (var i = 0; i < components.length - 1; i++) {
+    final directoryName = components[i];
+    relativeDirectory = relativeDirectory.isEmpty ? directoryName : '$relativeDirectory/$directoryName';
+    final cachedUri = directoryUris?[relativeDirectory];
+
+    if (cachedUri != null) {
+      parentUri = cachedUri;
+      continue;
+    }
+
+    if (!createdDirectories.contains(relativeDirectory)) {
+      final createdUri = await ohos_channel.createOhosDirectory(
+        parentUri: parentUri,
+        directoryName: directoryName,
+      );
+      parentUri = createdUri ?? appendOhosDocumentUriComponent(parentUri, directoryName);
+      createdDirectories.add(relativeDirectory);
+    } else {
+      // Another file already created this directory. Prefer the URI returned
+      // by that call; otherwise derive the same child from its actual parent.
+      parentUri = appendOhosDocumentUriComponent(parentUri, directoryName);
+    }
+    directoryUris?[relativeDirectory] = parentUri;
+  }
+
+  final finalName = components.last;
+  // createFile performs collision handling natively and may choose a numbered
+  // name. Its returned URI/name is authoritative for display and history.
+  return (appendOhosDocumentUriComponent(parentUri, finalName), parentUri, finalName);
 }
 
 final _sdCardPathRegex = RegExp(r'^/storage/([A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})/(.*)$');

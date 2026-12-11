@@ -54,16 +54,16 @@ pub enum FileUploadTarget {
         progress_tx: Option<mpsc::Sender<u64>>,
     },
 
-    /// The server writes the file to this raw file descriptor (Android only)
+    /// The server writes the file to this raw file descriptor (Android/OHOS)
     /// and reports the result on `result_tx`.
     ///
     /// Timestamps provided in the sender's file metadata are applied through
-    /// the descriptor, which also covers SAF documents that have no path.
-    #[cfg(target_os = "android")]
+    /// the descriptor, which also covers SAF/document URIs that have no path.
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
     Fd {
-        /// The raw file descriptor to write the file to.
-        /// Ownership is transferred; the descriptor is closed after writing.
-        fd: std::os::fd::RawFd,
+        /// Owned descriptor; it is closed when the target is dropped, including
+        /// cancellation before writing or a failed response-channel send.
+        fd: std::os::fd::OwnedFd,
 
         /// Channel on which the server reports whether the file was saved
         /// successfully, including the checksum verification if one was given.
@@ -138,7 +138,7 @@ pub(crate) async fn save_req_to_target(
             );
             (binary_tx, result_rx, Some(result_tx))
         }
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_env = "ohos"))]
         FileUploadTarget::Fd {
             fd,
             result_tx,
@@ -146,11 +146,7 @@ pub(crate) async fn save_req_to_target(
         } => {
             let (binary_tx, result_rx) = spawn_file_writer(
                 async move {
-                    use std::os::fd::FromRawFd;
-
-                    // SAFETY: the descriptor is owned by this transfer; wrapping it in
-                    // a File transfers that ownership so it is closed once writing finishes.
-                    let std_file = unsafe { std::fs::File::from_raw_fd(fd) };
+                    let std_file = std::fs::File::from(fd);
                     Ok(tokio::fs::File::from_std(std_file))
                 },
                 file_size,

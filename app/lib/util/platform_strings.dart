@@ -1,7 +1,11 @@
 import 'package:flutter/foundation.dart';
+import 'package:localsend_app/util/native/ohos_platform.dart';
 
 extension TargetPlatformExt on TargetPlatform {
   String get humanName {
+    if (isOhosPlatform) {
+      return 'HarmonyOS';
+    }
     switch (this) {
       case TargetPlatform.android:
         return 'Android';
@@ -15,6 +19,10 @@ extension TargetPlatformExt on TargetPlatform {
         return 'macOS';
       case TargetPlatform.windows:
         return 'Windows';
+      default:
+        // Required for exhaustiveness with Flutter-OH; unreachable on the
+        // official SDK because all known values are handled above.
+        return 'HarmonyOS';
     }
   }
 }

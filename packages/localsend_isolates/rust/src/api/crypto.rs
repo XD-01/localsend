@@ -66,7 +66,7 @@ pub enum RsHashFileEvent {
 /// killing the calling isolate.
 ///
 /// Exactly one content source must be provided:
-/// a [path] to a regular file, a [file_descriptor] (Android only), or [bytes]
+/// a [path] to a regular file, a [file_descriptor] (Android/OHOS), or [bytes]
 /// for a file that only lives in memory.
 pub async fn hash_file(
     sink: StreamSink<RsHashFileEvent>,
@@ -79,14 +79,15 @@ pub async fn hash_file(
         let content = match (path, file_descriptor, bytes) {
             (Some(path), None, None) => localsend::model::transfer::FileContent::Path(path.into()),
             (None, Some(file_descriptor), None) => {
-                #[cfg(target_os = "android")]
+                #[cfg(any(target_os = "android", target_env = "ohos"))]
                 {
-                    localsend::model::transfer::FileContent::Fd(file_descriptor)
+                    let fd = crate::util::fd::owned_fd(file_descriptor)?;
+                    localsend::model::transfer::FileContent::Fd(fd)
                 }
-                #[cfg(not(target_os = "android"))]
+                #[cfg(not(any(target_os = "android", target_env = "ohos")))]
                 {
                     let _ = file_descriptor;
-                    anyhow::bail!("File descriptors are only supported on Android");
+                    anyhow::bail!("File descriptors are only supported on Android/OHOS");
                 }
             }
             (None, None, Some(bytes)) => {

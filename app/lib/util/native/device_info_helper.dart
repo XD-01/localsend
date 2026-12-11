@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:localsend_app/util/native/channel/ohos_channel.dart';
+import 'package:localsend_app/util/native/ohos_platform.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/device_info_result.dart';
 import 'package:logging/logging.dart';
@@ -15,7 +17,7 @@ final _logger = Logger('DeviceInfoHelper');
 Future<DeviceInfoResult> getDeviceInfo() async {
   final plugin = DeviceInfoPlugin();
   final DeviceType deviceType;
-  final String? deviceModel;
+  String? deviceModel;
   int? androidSdkInt;
 
   if (kIsWeb) {
@@ -23,41 +25,35 @@ Future<DeviceInfoResult> getDeviceInfo() async {
     final deviceInfo = await plugin.webBrowserInfo;
     deviceModel = deviceInfo.browserName.humanName;
   } else {
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.android:
-      case TargetPlatform.iOS:
-        deviceType = DeviceType.mobile;
-        break;
-      case TargetPlatform.linux:
-      case TargetPlatform.macOS:
-      case TargetPlatform.windows:
-      case TargetPlatform.fuchsia:
-        deviceType = DeviceType.desktop;
-        break;
+    if (isOhosPlatform || defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS) {
+      deviceType = DeviceType.mobile;
+    } else {
+      deviceType = DeviceType.desktop;
     }
 
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.android:
-        final deviceInfo = await plugin.androidInfo;
-        deviceModel = deviceInfo.brand.toCase(CaseStyle.pascal);
-        androidSdkInt = deviceInfo.version.sdkInt;
-        break;
-      case TargetPlatform.iOS:
-        final deviceInfo = await plugin.iosInfo;
-        deviceModel = deviceInfo.localizedModel;
-        break;
-      case TargetPlatform.linux:
-        deviceModel = 'Linux';
-        break;
-      case TargetPlatform.macOS:
-        deviceModel = 'macOS';
-        break;
-      case TargetPlatform.windows:
-        deviceModel = 'Windows';
-        break;
-      case TargetPlatform.fuchsia:
-        deviceModel = 'Fuchsia';
-        break;
+    if (isOhosPlatform) {
+      try {
+        final info = await getOhosDeviceInfo();
+        deviceModel = info.model.isNotEmpty ? info.model : info.name;
+      } catch (e, stackTrace) {
+        _logger.warning('Could not get OHOS device model', e, stackTrace);
+        deviceModel = 'HarmonyOS';
+      }
+    } else if (defaultTargetPlatform == TargetPlatform.android) {
+      final deviceInfo = await plugin.androidInfo;
+      deviceModel = deviceInfo.brand.toCase(CaseStyle.pascal);
+      androidSdkInt = deviceInfo.version.sdkInt;
+    } else if (defaultTargetPlatform == TargetPlatform.iOS) {
+      final deviceInfo = await plugin.iosInfo;
+      deviceModel = deviceInfo.localizedModel;
+    } else if (defaultTargetPlatform == TargetPlatform.linux) {
+      deviceModel = 'Linux';
+    } else if (defaultTargetPlatform == TargetPlatform.macOS) {
+      deviceModel = 'macOS';
+    } else if (defaultTargetPlatform == TargetPlatform.windows) {
+      deviceModel = 'Windows';
+    } else if (defaultTargetPlatform == TargetPlatform.fuchsia) {
+      deviceModel = 'Fuchsia';
     }
   }
 
@@ -80,6 +76,19 @@ Future<String?> getDeviceName() async {
       return model.isEmpty ? null : model;
     } catch (e, stackTrace) {
       _logger.warning('Could not get Android device name', e, stackTrace);
+      return null;
+    }
+  }
+
+  if (isOhosPlatform) {
+    try {
+      final info = await getOhosDeviceInfo();
+      if (info.name.isNotEmpty) {
+        return info.name;
+      }
+      return info.model.isEmpty ? null : info.model;
+    } catch (e, stackTrace) {
+      _logger.warning('Could not get OHOS device name', e, stackTrace);
       return null;
     }
   }

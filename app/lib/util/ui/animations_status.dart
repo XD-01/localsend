@@ -1,11 +1,19 @@
 import 'dart:io';
 import 'package:localsend_app/util/native/channel/android_channel.dart';
+import 'package:localsend_app/util/native/channel/ohos_channel.dart';
 import 'package:localsend_app/util/native/ios_channel.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
+import 'package:localsend_app/util/native/ohos_platform.dart';
 
 Future<bool> getSystemAnimationsStatus() async {
   if (Platform.isAndroid) {
     return await getSystemAnimationsStatusAndroid();
+  } else if (isOhosPlatform) {
+    try {
+      return await getOhosSystemAnimationsEnabled();
+    } catch (_) {
+      return true;
+    }
   } else if (Platform.isIOS) {
     bool isReduceMotionEnabledBool = await isReduceMotionEnabledIOS();
     return !isReduceMotionEnabledBool;

@@ -8,6 +8,8 @@ import 'package:localsend_isolates/src/isolate/child/main.dart';
 import 'package:localsend_isolates/src/isolate/dto/send_to_isolate_data.dart';
 import 'package:localsend_isolates/src/task/upload/http_upload.dart';
 import 'package:localsend_isolates/util/android_channel.dart';
+import 'package:localsend_isolates/util/ohos_channel.dart';
+import 'package:localsend_isolates/util/platform_uri.dart';
 import 'package:localsend_isolates/util/rust.dart';
 import 'package:pool/pool.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -116,8 +118,8 @@ Future<void> setupHttpUploadIsolate(
     sendToMain: sendToMain,
     initialData: initialData,
     init: (ref) async {
-      // Initialize the platform method channel so getFileDescriptorAndroid
-      // (used to resolve "content://" files) works inside this isolate.
+      // Initialize the platform method channel so native file descriptor
+      // resolution for provider documents works inside this isolate.
       BackgroundIsolateBinaryMessenger.ensureInitialized(
         ref.read(syncProvider).rootIsolateToken as RootIsolateToken,
       );
@@ -158,12 +160,17 @@ Future<void> setupHttpUploadIsolate(
 
           try {
             final filePath = file.filePath;
-            final isContentUri = filePath?.startsWith('content://') ?? false;
+            final needsFileDescriptor = requiresNativeFileDescriptor(filePath);
 
             for (var attempt = 1; ; attempt++) {
               // The file descriptor is consumed by the upload, so a fresh one
-              // is needed for every attempt.
-              final fileDescriptor = isContentUri ? await getFileDescriptorAndroid(uri: filePath!) : null;
+              // is needed for every attempt. Ownership passes to Rust; Dart
+              // never closes it.
+              final fileDescriptor = needsFileDescriptor
+                  ? isOhosOperatingSystem
+                        ? await getOhosFileDescriptor(uri: filePath!)
+                        : await getFileDescriptorAndroid(uri: filePath!)
+                  : null;
 
               try {
                 await ref
@@ -171,7 +178,7 @@ Future<void> setupHttpUploadIsolate(
                     .upload(
                       client: client,
                       stream: filePath == null && file.fileBytes != null ? Stream.value(file.fileBytes!) : null,
-                      path: !isContentUri ? filePath : null,
+                      path: !needsFileDescriptor ? filePath : null,
                       fileDescriptor: fileDescriptor,
                       contentLength: file.fileSize,
                       target: uploadTask.device,

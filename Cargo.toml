@@ -7,6 +7,12 @@ members = [
     "server",
 ]
 
+# webrtc-util 0.12 enables nix's broad default feature set. The vendored
+# 0.26.4 copy keeps only net/socket support and includes the OHOS cmsg_len
+# type fix from upstream nix. Other nix versions remain untouched.
+[patch.crates-io]
+nix = { path = "packages/vendor/nix-0.26.4" }
+
 # Profiles are only honored in the workspace root manifest.
 
 # Full debuginfo dominates target/ size; line tables keep backtraces usable.

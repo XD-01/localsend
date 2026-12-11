@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:localsend_app/provider/version_provider.dart';
+import 'package:localsend_app/util/native/ohos_platform.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
 import 'package:logging/logging.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -29,7 +30,9 @@ void showInitErrorApp({
     ),
   );
 
-  await showFromTray();
+  if (checkPlatformIsDesktop()) {
+    await showFromTray();
+  }
 }
 
 class _ErrorApp extends StatefulWidget {
@@ -55,8 +58,15 @@ class _ErrorAppState extends State<_ErrorApp> {
 
     _controller.text = 'Error: ${widget.error}\n\n${widget.stackTrace}';
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final info = await PackageInfo.fromPlatform();
-      _controller.text = 'LocalSend ${info.version} (${info.buildNumber})\n\nError: ${widget.error}\n\n${widget.stackTrace}';
+      try {
+        final info = await getAppVersion();
+        _controller.text = 'LocalSend ${info.version} (${info.buildNumber})\n\nError: ${widget.error}\n\n${widget.stackTrace}';
+      } catch (e) {
+        if (!isOhosPlatform) {
+          rethrow;
+        }
+        _logger.warning('Could not read app version on init error screen', e);
+      }
     });
   }
 

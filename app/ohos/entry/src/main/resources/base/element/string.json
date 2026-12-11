@@ -1,0 +1,28 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "LocalSend file transfer module"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "LocalSend file sharing"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "LocalSend"
+    },
+    {
+      "name": "reason_network",
+      "value": "Allows LocalSend to discover and transfer files with nearby devices over the local network."
+    },
+    {
+      "name": "reason_background_transfer",
+      "value": "Keeps active file transfers running while LocalSend is in the background."
+    },
+    {
+      "name": "reason_file_persistence",
+      "value": "Allows LocalSend to retain access to folders you explicitly choose for repeated transfers."
+    }
+  ]
+}

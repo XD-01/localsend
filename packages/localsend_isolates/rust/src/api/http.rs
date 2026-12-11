@@ -184,15 +184,17 @@ fn resolve_file_content(
         )),
         (None, Some(path), None) => Ok(localsend::model::transfer::FileContent::Path(path.into())),
         (None, None, Some(file_descriptor)) => {
-            #[cfg(target_os = "android")]
+            #[cfg(any(target_os = "android", target_env = "ohos"))]
             {
-                Ok(localsend::model::transfer::FileContent::Fd(file_descriptor))
+                let fd = crate::util::fd::owned_fd(file_descriptor)
+                    .map_err(|e| RsHttpClientError::Other(e.to_string()))?;
+                Ok(localsend::model::transfer::FileContent::Fd(fd))
             }
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(any(target_os = "android", target_env = "ohos")))]
             {
                 let _ = file_descriptor;
                 Err(RsHttpClientError::Other(
-                    "File descriptors are only supported on Android".into(),
+                    "File descriptors are only supported on Android/OHOS".into(),
                 ))
             }
         }

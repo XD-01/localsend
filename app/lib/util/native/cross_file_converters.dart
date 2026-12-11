@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
+import 'package:localsend_app/util/native/channel/ohos_channel.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/rust/api/metadata.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
@@ -69,6 +70,21 @@ class CrossFileConverters {
       path: file.uri,
       bytes: null,
       // SAF only provides milliseconds, so there is no point statting in Rust.
+      lastModified: file.lastModified,
+      lastAccessed: null,
+    );
+  }
+
+  static Future<CrossFile> convertOhosPickedFile(OhosFileInfo file) async {
+    return CrossFile(
+      name: file.name,
+      fileType: file.name.guessFileType(),
+      size: file.size,
+      thumbnail: null,
+      asset: null,
+      path: file.uri,
+      bytes: null,
+      // The bridge stats the URI natively; Rust metadata cannot resolve URIs.
       lastModified: file.lastModified,
       lastAccessed: null,
     );

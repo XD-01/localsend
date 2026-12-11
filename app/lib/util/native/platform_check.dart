@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:localsend_app/util/native/ohos_platform.dart';
 
 const _platformChannel = MethodChannel('org.localsend.localsend_app/platform');
 bool _isWayland = Platform.environment['XDG_SESSION_TYPE'] == 'wayland';
@@ -36,23 +37,30 @@ bool checkPlatformHasTray() {
 
 /// This platform can receive share intents
 bool checkPlatformCanReceiveShareIntent() {
-  return checkPlatform([TargetPlatform.android, TargetPlatform.iOS]);
+  return isOhosPlatform || checkPlatform([TargetPlatform.android, TargetPlatform.iOS]);
 }
 
 /// This platform can select folders
 bool checkPlatformWithFolderSelect() {
-  return checkPlatform([TargetPlatform.android, TargetPlatform.iOS, TargetPlatform.linux, TargetPlatform.windows, TargetPlatform.macOS]);
+  return isOhosPlatform ||
+      checkPlatform([
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+        TargetPlatform.linux,
+        TargetPlatform.windows,
+        TargetPlatform.macOS,
+      ]);
 }
 
 /// This platform has a gallery
 bool checkPlatformWithGallery() {
-  return checkPlatform([TargetPlatform.android, TargetPlatform.iOS]);
+  return isOhosPlatform || checkPlatform([TargetPlatform.android, TargetPlatform.iOS]);
 }
 
 /// This platform has access to file system
 /// On android, do not allow to change
 bool checkPlatformWithFileSystem() {
-  return checkPlatform([TargetPlatform.linux, TargetPlatform.windows, TargetPlatform.android, TargetPlatform.macOS]);
+  return isOhosPlatform || checkPlatform([TargetPlatform.linux, TargetPlatform.windows, TargetPlatform.android, TargetPlatform.macOS]);
 }
 
 /// Convenience function to check if the app is not running on a Linux device with the Wayland display manager
