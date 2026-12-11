@@ -21,3 +21,37 @@
 
 # macOS
 .DS_Store
+
+# HarmonyOS / DevEco
+/node_modules
+/oh_modules
+/local.properties
+/.hvigor
+/.preview
+/.idea
+**/build
+**/.test
+**/BuildProfile.ets
+**/oh-package-lock.json5
+/package-lock.json
+.cxx
+.clangd
+.clang-format
+.clang-tidy
+entry/src/main/resources/rawfile/flutter_assets/
+entry/libs/**/libapp.so
+entry/libs/**/libflutter.so
+entry/libs/**/libvmservice_snapshot.so
+entry/libs/**/librust_lib_localsend_app.so
+*.p12
+*.p7b
+*.cer
+*.pem
+*.csr
+build-profile.local.json5
+# Flutter/Dart generated files are under app/.
+/app/.flutter-plugins
+/app/.flutter-plugins-dependencies
+/app/.packages
+/app/.pub-cache/
+/app/.pub/

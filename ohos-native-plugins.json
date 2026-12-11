@@ -1,0 +1,16 @@
+{
+  "plugins": {
+    "ohos": [
+      {
+        "name": "photo_manager",
+        "path": "../tools/ohos-plugins/photo_manager-package/",
+        "native_build": true
+      },
+      {
+        "name": "rust_lib_localsend_app",
+        "path": "../packages/localsend_isolates/rust_builder/",
+        "native_build": true
+      }
+    ]
+  }
+}

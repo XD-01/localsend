@@ -5,15 +5,15 @@
 ## 1. 技术方案
 
 - Flutter-OH：`3.41.9+ohos-1.0.4`（Dart 3.11.5）。鸿蒙包必须使用 Flutter-OH；Dart 业务代码已避免直接引用 `TargetPlatform.ohos`，官方 Flutter 可用于 Dart 静态检查和单元测试，但本仓库只保留 HarmonyOS 宿主工程。
-- 原生工程：`app/ohos`，Stage 模型，`runtimeOS: HarmonyOS`；`compatibleSdkVersion 5.1.0(18)`，`targetSdkVersion 26.0.0`。编译须使用包含 API 26 ArkUI 声明的 SDK（Flutter-OH 3.41 引擎 HAR 引用了 API 24+ 接口）。最低兼容版本与编译/目标版本不是同一概念，上架前仍须用 AGC 兼容性检测确认 API 18 设备可用。
+- 原生工程：仓库根目录（`AppScope`、`entry`、`hvigor`、`build-profile.json5`），Stage 模型，`runtimeOS: HarmonyOS`；`compatibleSdkVersion 5.1.0(18)`，`targetSdkVersion 26.0.0`。编译须使用包含 API 26 ArkUI 声明的 SDK（Flutter-OH 3.41 引擎 HAR 引用了 API 24+ 接口）。最低兼容版本与编译/目标版本不是同一概念，上架前仍须用 AGC 兼容性检测确认 API 18 设备可用。
 - 网络、TLS、设备发现、HTTP/Web 传输与文件校验：继续使用 `packages/core` 的 Rust 实现，`full` features 未裁剪。
 - 原生桥：`org.localsend.localsend_app/localsend`，负责 Picker、URI/fd、目录授权、图库、分享、长时任务、窗口与系统 URL。
-- Rust 动态库：`lib/rust_lib_localsend_app.so`，由 `support/scripts/build_harmonyos_rust.sh` 交叉编译，放入 `app/ohos/entry/libs/<abi>/`。
+- Rust 动态库：`lib/rust_lib_localsend_app.so`，由 `support/scripts/build_harmonyos_rust.sh` 交叉编译，放入 `entry/libs/<abi>/`。
 - 最低 ABI：`arm64-v8a`；模拟器/2in1 按需增加 `x86_64`。手机是否保留 `armeabi-v7a` 由目标设备与 AGC 兼容性测试决定。
 
 ## 2. 构建
 
-在仓库根目录执行。不要使用上游官方 Flutter 构建鸿蒙宿主。当前仓库已移除 Android/iOS/桌面/Web 宿主、CLI、服务端、fastlane 和其他平台发布脚本，只保留 HarmonyOS 应用所需的 Flutter/Dart、Rust 与 vendored 依赖。
+在仓库根目录执行。不要使用上游官方 Flutter 构建鸿蒙宿主。仓库根目录是 DevEco Stage 工程，Flutter/Dart 应用位于 `app/`；Android/iOS/桌面/Web 宿主、CLI、服务端、fastlane 和其他平台发布脚本已移除，只保留 HarmonyOS 应用所需的 Flutter/Dart、Rust 与 vendored 依赖。直接用 DevEco Studio 打开仓库根目录，Flutter SDK 与 HarmonyOS SDK 在 `local.properties`/DevEco SDK Manager 中配置。
 
 ```bash
 export PATH="$PWD/.tooling/flutter_oh/bin:$PATH" # 或你安装的 Flutter-OH
@@ -22,12 +22,12 @@ export DEVECO_SDK_HOME=/path/to/command-line-tools/sdk
 export NODE_HOME=/path/to/command-line-tools/tool/node
 export PATH="$NODE_HOME/bin:/path/to/command-line-tools/bin:$PATH"
 
-flutter pub get
+(cd app && flutter pub get)
 (cd app && dart run build_runner build) # 仅在模型或 i18n 变更后
 OHOS_ABIS=arm64-v8a BUILD_MODE=release support/scripts/build_harmonyos_rust.sh
-cd app
-flutter build hap --release --target-platform ohos-arm64 --no-pub
-flutter build app --release --target-platform ohos-arm64 --no-pub
+cd ..
+./hvigorw --mode module -p module=entry@default -p product=default -p buildMode=release -p TARGET_PLATFORM=ohos-arm64 assembleHap
+./hvigorw assembleApp -p product=default -p buildMode=release -p TARGET_PLATFORM=ohos-arm64
 ```
 
 `flutter build app` 生成用于 AGC 的 APP 包；HAP 主要用于真机调试。未配置发布签名时产物不能直接安装到普通设备，也不能作为已签名上架包。不要把 `.p12`、`.p7b`、`.cer`、`.csr`、密码或发布 Profile 提交到仓库。
@@ -37,7 +37,7 @@ flutter build app --release --target-platform ohos-arm64 --no-pub
 2026-12 验证结果：
 
 - Flutter-OH tag `3.41.9+ohos-1.0.4`。
-- Rust 1.92.0 已成功编译 `aarch64-unknown-linux-ohos`，保留 HTTP/TLS/组播/WebRTC 全部 features；产物为 `app/ohos/entry/libs/arm64-v8a/librust_lib_localsend_app.so`。
+- Rust 1.92.0 已成功编译 `aarch64-unknown-linux-ohos`，保留 HTTP/TLS/组播/WebRTC 全部 features；产物为 `entry/libs/arm64-v8a/librust_lib_localsend_app.so`。
 - `cargo check -p localsend --features full`、`cargo test -p localsend --features full --lib`（108 项）通过。
 - `app`：`dart analyze lib` 无问题，124 项单元测试全部通过。
 - `localsend_isolates`：`dart analyze lib` 无问题；20 项测试通过，1 项需要主机 Rust 动态库的测试按原逻辑跳过。
@@ -46,6 +46,8 @@ flutter build app --release --target-platform ohos-arm64 --no-pub
 - 公开 OpenHarmony 7.0/API 26 SDK 归档 SHA-256：`130a438cbcddd46a2a5b09ee9925339cddf4cca99223329b860f96a5c72f338f`，用于 ArkUI 类型核对。
 
 **工具链限制与未完成项**：上述 HAP/APP 是在沙箱内用公开 OpenHarmony API 26 组件、华为旧版 SDK 的少量 ShareKit 声明，以及仅位于本机 `.tooling`/hvigor 缓存中的兼容补丁完成的。公开组件缺少完整 HarmonyOS 专有 `externalconfig.json`、图像转码运行时和匹配的系统资源 ID 表，因此本机补丁不能视为可复现的发布工具链。正式构建必须使用 DevEco Studio 26.0.1 或匹配的 Linux Command Line Tools，让 SDK Manager 完整安装 HarmonyOS 26 组件，并在干净环境重新验证；不要把这些本机补丁复制进仓库。`hvigor-config.json5` 已固定 `@ohos/hvigor` 与 `@ohos/hvigor-ohos-plugin` 6.26.22，正常安装时不需要手工创建 `node_modules` 链接。
+
+**2026-12-12 工程结构复核**：针对“DevEco 无法打开仓库”的反馈，已把 `AppScope`、`entry`、`hvigor`、根级 `build-profile.json5`/`oh-package.json5`/`hvigorfile.ts` 提升到仓库根目录，删除无效的 `signingConfig: "default"`，补齐 `hvigorw`、固定版 hvigor 依赖、Rust FFI 的 OHOS HAR 壳和可移植的插件清单。使用 hvigor 6.26.22 在公开 OpenHarmony API 26 SDK 下完成工程同步，`entry`、`photo_manager`、`rust_lib_localsend_app` 三个模块均初始化成功；HAP 流程已执行到 Flutter assemble、资源合并和 Syscap 校验，最终因公开 SDK 缺少 HarmonyOS 设备能力集及 ShareKit 而未产出 HAP。完整编译仍须使用 DevEco 26.0.1 自带的 ohpm 与 HarmonyOS 26 SDK；不能把该结果表述为已完成 HAP 构建。
 
 **尚未完成**：未配置发布签名，产物是未签名包，不能直接安装到普通真机或上传 AGC；未进行真机、跨平台互传、后台、图库、目录持久化、系统分享和云盘 Provider 验证。因此当前交付是“功能适配完成且 native/Dart/HAP/APP 构建通过的工程”，不是“已签名、已过 AGC 检测、可直接上架的应用”。
 

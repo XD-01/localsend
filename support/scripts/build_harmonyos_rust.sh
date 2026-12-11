@@ -11,7 +11,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CRATE_DIR="$ROOT_DIR/packages/localsend_isolates/rust"
-DEST_ROOT="$ROOT_DIR/app/ohos/entry/libs"
+DEST_ROOT="$ROOT_DIR/entry/libs"
 BUILD_MODE="${BUILD_MODE:-release}"
 OHOS_ABIS="${OHOS_ABIS:-arm64-v8a}"
 

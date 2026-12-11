@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Fixed-version hvigor launcher for DevEco-compatible command line builds.
+set -euo pipefail
+APP_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NODE_BIN="${NODE_HOME:+$NODE_HOME/bin/}node"
+if [ -z "${NODE_HOME:-}" ]; then
+  NODE_BIN="node"
+fi
+if [ ! -x "$(command -v "$NODE_BIN" 2>/dev/null || true)" ]; then
+  echo "Node.js was not found. Set NODE_HOME or add node to PATH." >&2
+  exit 1
+fi
+if [ ! -f "$APP_HOME/node_modules/@ohos/hvigor/bin/hvigor.js" ]; then
+  echo "Hvigor dependencies are missing. Run: npm install --registry=https://repo.harmonyos.com/npm/" >&2
+  exit 1
+fi
+export NODE_PATH="$APP_HOME/node_modules${NODE_PATH:+:$NODE_PATH}"
+exec "$NODE_BIN" "$APP_HOME/node_modules/@ohos/hvigor/bin/hvigor.js" "$@"
