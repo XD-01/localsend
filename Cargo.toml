@@ -1,10 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
-    "cli",
     "packages/core",
     "packages/localsend_isolates/rust",
-    "server",
 ]
 
 # webrtc-util 0.12 enables nix's broad default feature set. The vendored

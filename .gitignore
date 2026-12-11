@@ -6,10 +6,6 @@
 # Rust workspace build output
 /target/
 
-# Linux AppImage
-/app/AppDir
-/app/appimage-build
-
 .refena_inspector/
 
 /secrets
@@ -25,6 +21,3 @@
 
 # macOS
 .DS_Store
-
-# Generated at build time by makepri (see support/scripts/compile_windows_msix_helper.ps1)
-/support/build/msix/content/resources.pri

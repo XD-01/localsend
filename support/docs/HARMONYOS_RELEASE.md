@@ -4,7 +4,7 @@
 
 ## 1. 技术方案
 
-- Flutter-OH：`3.41.9+ohos-1.0.4`（Dart 3.11.5）。鸿蒙包必须使用 Flutter-OH；Dart 业务代码已避免直接引用 `TargetPlatform.ohos`，因此官方 Flutter 3.41.9 仍可分析、测试和构建其他平台（本次未在独立官方 SDK 中实跑）。
+- Flutter-OH：`3.41.9+ohos-1.0.4`（Dart 3.11.5）。鸿蒙包必须使用 Flutter-OH；Dart 业务代码已避免直接引用 `TargetPlatform.ohos`，官方 Flutter 可用于 Dart 静态检查和单元测试，但本仓库只保留 HarmonyOS 宿主工程。
 - 原生工程：`app/ohos`，Stage 模型，`runtimeOS: HarmonyOS`；`compatibleSdkVersion 5.1.0(18)`，`targetSdkVersion 26.0.0`。编译须使用包含 API 26 ArkUI 声明的 SDK（Flutter-OH 3.41 引擎 HAR 引用了 API 24+ 接口）。最低兼容版本与编译/目标版本不是同一概念，上架前仍须用 AGC 兼容性检测确认 API 18 设备可用。
 - 网络、TLS、设备发现、HTTP/Web 传输与文件校验：继续使用 `packages/core` 的 Rust 实现，`full` features 未裁剪。
 - 原生桥：`org.localsend.localsend_app/localsend`，负责 Picker、URI/fd、目录授权、图库、分享、长时任务、窗口与系统 URL。
@@ -13,7 +13,7 @@
 
 ## 2. 构建
 
-在仓库根目录执行。不要使用上游官方 Flutter 替代 Flutter-OH。
+在仓库根目录执行。不要使用上游官方 Flutter 构建鸿蒙宿主。当前仓库已移除 Android/iOS/桌面/Web 宿主、CLI、服务端、fastlane 和其他平台发布脚本，只保留 HarmonyOS 应用所需的 Flutter/Dart、Rust 与 vendored 依赖。
 
 ```bash
 export PATH="$PWD/.tooling/flutter_oh/bin:$PATH" # 或你安装的 Flutter-OH
