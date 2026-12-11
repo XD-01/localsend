@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/util/native/channel/ohos_channel.dart';
+import 'package:localsend_app/util/native/ohos_platform.dart';
 import 'package:system_date_time_format/system_date_time_format.dart';
 
 // TODO: Revisit this plugin when https://github.com/dart-lang/i18n/issues/67 is fixed.
@@ -8,11 +10,27 @@ import 'package:system_date_time_format/system_date_time_format.dart';
 // such as en_IL. Before returning to DateFormat.yMd/jm, verify those locales
 // and user-selected system formats, which locale data alone may not reflect.
 
+String? _ohosDatePattern;
+String? _ohosTimePattern;
+bool _ohosPatternsLoaded = false;
+
+/// Called during preInit. Missing OHOS bridge methods leave the caches empty
+/// and the formatter continues with its existing intl fallback.
+Future<void> preloadOhosDateTimePatterns() async {
+  if (!isOhosPlatform) {
+    return;
+  }
+  final patterns = await getOhosDateTimePatterns();
+  _ohosDatePattern = patterns.datePattern;
+  _ohosTimePattern = patterns.timePattern;
+  _ohosPatternsLoaded = true;
+}
+
 class SystemDateTimeFormatter {
   static String dateTime(BuildContext context, DateTime value) => '${date(context, value)} ${time(context, value)}';
 
   static String date(BuildContext context, DateTime value) {
-    final pattern = SystemDateTimeFormat.of(context).datePattern;
+    final pattern = isOhosPlatform ? (_ohosPatternsLoaded ? _ohosDatePattern : null) : SystemDateTimeFormat.of(context).datePattern;
     if (pattern == null || !_isSupported(pattern)) {
       // fallback to default formatting
       return DateFormat.yMd(_locale).format(value);
@@ -23,7 +41,7 @@ class SystemDateTimeFormatter {
   }
 
   static String time(BuildContext context, DateTime value) {
-    final pattern = SystemDateTimeFormat.of(context).timePattern;
+    final pattern = isOhosPlatform ? (_ohosPatternsLoaded ? _ohosTimePattern : null) : SystemDateTimeFormat.of(context).timePattern;
     if (pattern == null || !_isSupported(pattern)) {
       // fallback to default formatting
       return DateFormat.jm(_locale).format(value);

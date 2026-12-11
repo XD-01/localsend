@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:localsend_isolates/util/future_queue.dart';
+import 'package:localsend_isolates/util/ohos_channel.dart';
+import 'package:localsend_isolates/util/platform_uri.dart';
 import 'package:logging/logging.dart';
 
 final _logger = Logger('ForegroundService');
@@ -27,9 +29,12 @@ class ForegroundService {
   static String? _lastTitle;
   static String? _lastText;
 
-  /// The service exists on Android only. On iOS the app keeps running in the background anyway,
-  /// and on desktop there is nothing to keep alive.
-  static bool get _isSupported => defaultTargetPlatform == TargetPlatform.android;
+  /// Android uses a foreground service and OHOS a continuous transfer task.
+  /// On iOS the app keeps running in the background anyway, and on desktop
+  /// there is nothing to keep alive.
+  static bool get _isSupported => defaultTargetPlatform == TargetPlatform.android || isOhosOperatingSystem;
+
+  static bool get _isOhos => isOhosOperatingSystem;
 
   /// Whether the service is currently keeping the process alive.
   static bool get isRunning => _running;
@@ -62,6 +67,12 @@ class ForegroundService {
     _lastText = null;
     _queue.add(() async {
       if (_running) {
+        return;
+      }
+
+      if (_isOhos) {
+        await startOhosTransferTask(title: title, text: text);
+        _running = true;
         return;
       }
 
@@ -114,6 +125,11 @@ class ForegroundService {
         return;
       }
 
+      if (_isOhos) {
+        await updateOhosTransferTask(title: title, text: text);
+        return;
+      }
+
       final result = await FlutterForegroundTask.updateService(notificationTitle: title, notificationText: text);
       if (result is ServiceRequestFailure) {
         _logger.warning('Could not update the foreground service', result.error);
@@ -136,6 +152,11 @@ class ForegroundService {
       }
 
       _running = false;
+      if (_isOhos) {
+        await stopOhosTransferTask();
+        return;
+      }
+
       final result = await FlutterForegroundTask.stopService();
       if (result is ServiceRequestFailure) {
         _logger.warning('Could not stop the foreground service', result.error);

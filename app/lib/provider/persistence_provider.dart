@@ -13,7 +13,9 @@ import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/provider/window_dimensions_provider.dart';
 import 'package:localsend_app/util/alias_generator.dart';
 import 'package:localsend_app/util/native/autostart_helper.dart';
+import 'package:localsend_app/util/native/channel/ohos_channel.dart';
 import 'package:localsend_app/util/native/context_menu_helper.dart';
+import 'package:localsend_app/util/native/ohos_platform.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/security_helper.dart';
 import 'package:localsend_app/util/shared_preferences/shared_preferences_file.dart';
@@ -115,7 +117,18 @@ class PersistenceService {
 
     final portableStore = SharedPreferencesPortable();
     bool usingLegacyStore = false;
-    if (checkPlatform(const [TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS]) && portableStore.exists()) {
+    if (isOhosPlatform) {
+      // shared_preferences does not ship an OHOS implementation in the
+      // dependency set. Keep the same JSON schema in the app sandbox instead.
+      final cacheDirectory = await getOhosFilesDirectory();
+      if (cacheDirectory == null) {
+        throw StateError('OHOS did not provide the files directory');
+      }
+      SharedPreferencesStorePlatform.instance = SharedPreferencesFile(
+        filePath: '$cacheDirectory/settings.json',
+        beautify: true,
+      );
+    } else if (checkPlatform(const [TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS]) && portableStore.exists()) {
       _logger.info('Using portable settings.');
       SharedPreferencesStorePlatform.instance = portableStore;
     } else if (defaultTargetPlatform == TargetPlatform.windows) {

@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
+import 'package:localsend_app/util/native/channel/ohos_channel.dart';
+import 'package:localsend_app/util/native/ohos_platform.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:logging/logging.dart';
 import 'package:open_file/open_file.dart';
@@ -13,6 +15,19 @@ Future<void> openFolder({
   required String folderPath,
   String? fileName,
 }) async {
+  if (isOhosPlatform) {
+    // OHOS has no stable public "show this directory and select this file"
+    // intent for third-party file managers. Opening the document URI is
+    // best-effort; never call OpenFile, which has no OHOS implementation.
+    try {
+      final uri = Uri.tryParse(folderPath)?.hasScheme == true ? folderPath : await getOhosUriForPath(folderPath);
+      await openOhosDocument(uri);
+    } catch (e) {
+      _logger.warning('Could not open OHOS folder: $folderPath', e);
+    }
+    return;
+  }
+
   if (folderPath.startsWith('content://')) {
     await android_channel.openContentUri(uri: folderPath);
     return;

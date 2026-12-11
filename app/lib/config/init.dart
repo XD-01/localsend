@@ -32,14 +32,17 @@ import 'package:localsend_app/util/i18n.dart';
 import 'package:localsend_app/util/native/autostart_helper.dart';
 import 'package:localsend_app/util/native/cache_helper.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart';
+import 'package:localsend_app/util/native/channel/ohos_channel.dart' as ohos_channel;
 import 'package:localsend_app/util/native/context_menu_helper.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/device_info_helper.dart';
 import 'package:localsend_app/util/native/exit_helper.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
+import 'package:localsend_app/util/native/ohos_platform.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
 import 'package:localsend_app/util/notification_strings.dart';
+import 'package:localsend_app/util/system_date_time_formatter.dart';
 import 'package:localsend_app/util/ui/dynamic_colors.dart';
 import 'package:localsend_app/util/ui/snackbar.dart';
 import 'package:localsend_app/widget/dialogs/local_network_dialog.dart';
@@ -103,6 +106,9 @@ Future<RefenaContainer> preInit(List<String> args) async {
   }
 
   await initI18n();
+  if (isOhosPlatform) {
+    await preloadOhosDateTimePatterns();
+  }
 
   TransferNotification.init(notificationStrings);
 
@@ -280,7 +286,11 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
 
   bool hasInitialShare = false;
 
-  if (checkPlatformCanReceiveShareIntent()) {
+  if (isOhosPlatform) {
+    if (appStart) {
+      hasInitialShare = await consumeOhosSharedFilesAndOpenSendTab(ref);
+    }
+  } else if (checkPlatformCanReceiveShareIntent()) {
     final shareHandler = ShareHandlerPlatform.instance;
 
     if (appStart) {
@@ -343,6 +353,36 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     ref.redux(purchaseProvider).dispatchAsync(InitPurchaseStream());
   }
   // [FOSS_REMOVE_END]
+}
+
+/// Consumes files and text shared into the OHOS Want queue and opens the send tab.
+/// Returns true when at least one item was consumed.
+Future<bool> consumeOhosSharedFilesAndOpenSendTab(Ref ref) async {
+  try {
+    final content = await ohos_channel.consumeOhosSharedContent();
+    if (content.files.isEmpty && content.texts.isEmpty) {
+      return false;
+    }
+
+    if (content.files.isNotEmpty) {
+      await ref
+          .redux(selectedSendingFilesProvider)
+          .dispatchAsync(
+            AddFilesAction(
+              files: content.files,
+              converter: CrossFileConverters.convertOhosPickedFile,
+            ),
+          );
+    }
+    for (final text in content.texts) {
+      ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: text));
+    }
+    ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+    return true;
+  } catch (e, stackTrace) {
+    _logger.warning('Could not handle OHOS shared content', e, stackTrace);
+    return false;
+  }
 }
 
 class _HandleShareIntentAction extends AsyncGlobalAction {

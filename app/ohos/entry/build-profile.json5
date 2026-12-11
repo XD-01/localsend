@@ -1,0 +1,22 @@
+
+{
+  "apiType": 'stageMode',
+  "buildOption": {
+    "resOptions": {
+      "compression": {
+        "media": {
+          "enable": false
+        }
+      }
+    }
+  },
+  "targets": [
+    {
+      "name": "default",
+      "runtimeOS": "HarmonyOS"
+    },
+    {
+      "name": "ohosTest",
+    }
+  ]
+}

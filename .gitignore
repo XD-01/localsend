@@ -17,6 +17,12 @@
 # FVM Version Cache
 .fvm/
 
+# Local HarmonyOS/Flutter toolchains and downloaded SDKs
+.tooling/
+
+# Local unsigned HarmonyOS build artifacts
+/dist/
+
 # macOS
 .DS_Store
 

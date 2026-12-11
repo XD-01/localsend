@@ -27,8 +27,8 @@ Future<void> scanFileAndroid({required String path}) async {
 
 /// Opens [uri] for reading and returns an owned Linux file descriptor.
 ///
-/// The descriptor stays open after this call and must be closed by the native
-/// consumer it is passed to.
+/// The descriptor stays open after this call. Ownership transfers to Rust,
+/// which closes it after reading; Dart must not close it.
 Future<int> getFileDescriptorAndroid({required String uri}) async {
   final fileDescriptor = await _methodChannel.invokeMethod<int>('getFileDescriptor', {
     'uri': uri,
@@ -77,8 +77,9 @@ class CreatedFileAndroid {
   /// The URI of the created document. Android may rename the file on collisions.
   final String uri;
 
-  /// An owned writable Linux file descriptor. It stays open after this call and
-  /// must be closed by the native consumer it is passed to.
+  /// An owned writable Linux file descriptor. It stays open after this call;
+  /// ownership transfers to Rust, which closes it after writing. Dart must
+  /// not close it.
   final int fileDescriptor;
 
   CreatedFileAndroid({required this.uri, required this.fileDescriptor});
@@ -106,8 +107,8 @@ Future<CreatedFileAndroid> createFileAndroid({
 /// Opens an existing document created by [createFileAndroid] for writing and
 /// discards its current content.
 ///
-/// The descriptor stays open after this call and must be closed by the native
-/// consumer it is passed to.
+/// The descriptor stays open after this call. Ownership transfers to Rust,
+/// which closes it after writing; Dart must not close it.
 Future<int> openFileForWritingAndroid({required String uri}) async {
   final fileDescriptor = await _methodChannel.invokeMethod<int>('openFileForWriting', {
     'uri': uri,

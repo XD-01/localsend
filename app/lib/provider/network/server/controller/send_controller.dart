@@ -13,6 +13,8 @@ import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/dto/file_dto.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/util/android_channel.dart' as isolate_android_channel;
+import 'package:localsend_isolates/util/ohos_channel.dart' as isolate_ohos_channel;
+import 'package:localsend_isolates/util/platform_uri.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
@@ -125,9 +127,11 @@ class SendController {
         throw StateError('No path for web download file ${event.fileId}');
       }
 
-      if (path.startsWith('content://')) {
+      if (requiresNativeFileDescriptor(path)) {
         filePath = null;
-        fileDescriptor = await isolate_android_channel.getFileDescriptorAndroid(uri: path);
+        fileDescriptor = isOhosOperatingSystem
+            ? await isolate_ohos_channel.getOhosFileDescriptor(uri: path)
+            : await isolate_android_channel.getFileDescriptorAndroid(uri: path);
       } else {
         filePath = path;
         fileDescriptor = null;

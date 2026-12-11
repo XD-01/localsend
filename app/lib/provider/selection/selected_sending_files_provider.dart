@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/util/native/cache_helper.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
+import 'package:localsend_app/util/native/channel/ohos_channel.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/send_ignore.dart';
 import 'package:localsend_isolates/model/file_type.dart';
@@ -253,6 +254,50 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
 
       final isAlreadySelect = state.any((element) => element.isSameFile(otherFile: crossFile));
       if (!isAlreadySelect) {
+        newFiles.add(crossFile);
+      }
+    }
+
+    return List.unmodifiable([
+      ...state,
+      ...newFiles,
+    ]);
+  }
+}
+
+/// Adds files from an OHOS document-tree pick.
+class AddOhosDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
+  final OhosPickDirectoryResult result;
+
+  AddOhosDirectoryAction(this.result);
+
+  @override
+  Future<List<CrossFile>> reduce() async {
+    final newFiles = <CrossFile>[];
+    _logger.info('Reading files in ${result.directoryUri}');
+
+    for (final file in result.files) {
+      final relative = file.relativePath;
+      if (relative == null || relative.isEmpty) {
+        _logger.warning('Could not get relative path from ${file.uri}');
+        continue;
+      }
+
+      final crossFile = CrossFile(
+        // OHOS provides the root folder name and forward-slash relative path.
+        name: relative,
+        fileType: file.name.guessFileType(),
+        size: file.size,
+        thumbnail: null,
+        asset: null,
+        path: file.uri,
+        bytes: null,
+        lastModified: file.lastModified,
+        lastAccessed: null,
+      );
+
+      final isAlreadySelected = state.any((element) => element.isSameFile(otherFile: crossFile));
+      if (!isAlreadySelected && !newFiles.any((element) => element.isSameFile(otherFile: crossFile))) {
         newFiles.add(crossFile);
       }
     }

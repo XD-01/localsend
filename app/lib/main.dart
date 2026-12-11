@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:localsend_app/config/init.dart';
@@ -10,6 +12,7 @@ import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/provider/tv_provider.dart';
+import 'package:localsend_app/util/native/ohos_platform.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/ui/dynamic_colors.dart';
 import 'package:localsend_app/widget/tv_text_field_shortcuts.dart';
@@ -39,11 +42,15 @@ Future<void> main(List<String> args) async {
   runApp(
     RefenaScope.withContainer(
       container: container,
-      child: SDTFScope(
-        child: TranslationProvider(
-          child: const LocalSendApp(),
-        ),
-      ),
+      child: isOhosPlatform
+          ? TranslationProvider(
+              child: const LocalSendApp(),
+            )
+          : SDTFScope(
+              child: TranslationProvider(
+                child: const LocalSendApp(),
+              ),
+            ),
     ),
   );
 }
@@ -66,14 +73,17 @@ class LocalSendApp extends StatelessWidget {
             switch (state) {
               case AppLifecycleState.resumed:
                 ref.redux(localIpProvider).dispatch(InitLocalIpAction());
-                if (checkPlatform([TargetPlatform.iOS, TargetPlatform.android])) {
+                if (isOhosPlatform || checkPlatform([TargetPlatform.iOS, TargetPlatform.android])) {
                   // The OS may have invalidated the sockets of the suspended app without any error ever reaching the accept loop.
                   // ignore: discarded_futures
                   ref.notifier(serverProvider).ensureRunning();
                 }
-                if (checkPlatform([TargetPlatform.iOS])) {
+                if (isOhosPlatform || checkPlatform([TargetPlatform.iOS])) {
                   // The multicast sockets die the same silent way but cannot be probed, so always rebind them.
                   ref.redux(parentIsolateProvider).dispatch(IsolateDiscoveryRestartAction());
+                }
+                if (isOhosPlatform) {
+                  unawaited(consumeOhosSharedFilesAndOpenSendTab(ref));
                 }
                 break;
               case AppLifecycleState.detached:

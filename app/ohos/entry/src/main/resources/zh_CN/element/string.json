@@ -1,0 +1,28 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "LocalSend 文件传输模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "LocalSend 文件分享"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "LocalSend"
+    },
+    {
+      "name": "reason_network",
+      "value": "用于在局域网内发现附近设备并传输文件。"
+    },
+    {
+      "name": "reason_background_transfer",
+      "value": "用于在应用退到后台时保持正在进行的文件传输。"
+    },
+    {
+      "name": "reason_file_persistence",
+      "value": "用于在你明确选择文件夹后保留访问授权，以便持续传输文件。"
+    }
+  ]
+}

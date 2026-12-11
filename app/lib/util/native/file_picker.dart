@@ -13,7 +13,9 @@ import 'package:localsend_app/provider/selection/selected_sending_files_provider
 import 'package:localsend_app/util/determine_image_type.dart';
 import 'package:localsend_app/util/image_converter.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
+import 'package:localsend_app/util/native/channel/ohos_channel.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
+import 'package:localsend_app/util/native/ohos_platform.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/ui/asset_picker_translated_text_delegate.dart';
@@ -87,6 +89,14 @@ enum FilePickerOption {
         FilePickerOption.folder,
         FilePickerOption.app,
       ];
+    } else if (isOhosPlatform) {
+      return [
+        FilePickerOption.file,
+        FilePickerOption.media,
+        FilePickerOption.clipboard,
+        FilePickerOption.text,
+        FilePickerOption.folder,
+      ];
     } else {
       // Desktop
       return [
@@ -154,7 +164,19 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
     );
   }
   try {
-    if (defaultTargetPlatform == TargetPlatform.android) {
+    if (isOhosPlatform) {
+      final result = await pickOhosFiles();
+      if (result != null) {
+        await ref
+            .redux(selectedSendingFilesProvider)
+            .dispatchAsync(
+              AddFilesAction(
+                files: result,
+                converter: CrossFileConverters.convertOhosPickedFile,
+              ),
+            );
+      }
+    } else if (defaultTargetPlatform == TargetPlatform.android) {
       final result = await android_channel.pickFilesAndroid();
       if (result != null) {
         await ref
@@ -214,7 +236,13 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
   );
   await sleepAsync(200); // Wait for the dialog to be shown
   try {
-    if (defaultTargetPlatform == TargetPlatform.android && (ref.read(deviceInfoProvider).androidSdkInt ?? 0) >= android_channel.contentUriMinSdk) {
+    if (isOhosPlatform) {
+      final result = await pickOhosDirectory();
+      if (result != null) {
+        await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddOhosDirectoryAction(result));
+      }
+    } else if (defaultTargetPlatform == TargetPlatform.android &&
+        (ref.read(deviceInfoProvider).androidSdkInt ?? 0) >= android_channel.contentUriMinSdk) {
       // Android 8 and above have more predictable content URIs that we can parse.
       final result = await android_channel.pickDirectoryAndroid();
       if (result != null) {
@@ -243,6 +271,28 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
 }
 
 Future<void> _pickMedia(BuildContext context, Ref ref) async {
+  if (isOhosPlatform) {
+    try {
+      final result = await pickOhosMedia();
+      if (result != null) {
+        await ref
+            .redux(selectedSendingFilesProvider)
+            .dispatchAsync(
+              AddFilesAction(
+                files: result,
+                converter: CrossFileConverters.convertOhosPickedFile,
+              ),
+            );
+      }
+    } catch (e) {
+      _logger.warning('Failed to pick OHOS media', e);
+      if (context.mounted) {
+        await showDialog(context: context, builder: (_) => const NoPermissionDialog());
+      }
+    }
+    return;
+  }
+
   if (checkPlatform([TargetPlatform.android])) {
     await PhotoManager.requestPermissionExtend(
       requestOption: const PermissionRequestOption(
@@ -290,13 +340,29 @@ Future<void> _pickText(BuildContext context, Ref ref) async {
 }
 
 Future<void> _pickClipboard(BuildContext context, Ref ref) async {
-  final data = await Clipboard.getData(Clipboard.kTextPlain);
+  ClipboardData? data;
+  try {
+    data = await Clipboard.getData(Clipboard.kTextPlain);
+  } catch (e) {
+    if (!isOhosPlatform) {
+      rethrow;
+    }
+    _logger.warning('Could not read text from clipboard', e);
+  }
   if (data?.text != null) {
     ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: data!.text!));
     return;
   }
 
-  final image = await Pasteboard.image;
+  Uint8List? image;
+  try {
+    image = await Pasteboard.image;
+  } catch (e) {
+    if (!isOhosPlatform) {
+      rethrow;
+    }
+    _logger.warning('Could not read image from clipboard', e);
+  }
   if (image != null) {
     // Adding temporary variable because Dart analyzer somehow doesn't properly downcast Uint8List? to Uint8List
     Uint8List currImage = image;
@@ -328,7 +394,15 @@ Future<void> _pickClipboard(BuildContext context, Ref ref) async {
     return;
   }
 
-  final List<String> files = await Pasteboard.files();
+  List<String> files = const [];
+  try {
+    files = await Pasteboard.files();
+  } catch (e) {
+    if (!isOhosPlatform) {
+      rethrow;
+    }
+    _logger.warning('Could not read files from clipboard', e);
+  }
   if (files.isNotEmpty) {
     await ref
         .redux(selectedSendingFilesProvider)
@@ -336,8 +410,23 @@ Future<void> _pickClipboard(BuildContext context, Ref ref) async {
           AddFilesAction(
             files: files.map((e) => XFile(e)).toList(),
             converter: (file) async {
-              if (!file.path.startsWith('content://')) {
+              final isOhosUri = isOhosPlatform && Uri.tryParse(file.path)?.hasScheme == true;
+              if (!file.path.startsWith('content://') && !isOhosUri) {
                 return CrossFileConverters.convertXFile(file);
+              }
+              if (isOhosUri) {
+                final info = await getOhosFileInfo(file.path);
+                return CrossFile(
+                  name: info.name,
+                  fileType: info.name.guessFileType(),
+                  size: info.size,
+                  path: info.uri,
+                  thumbnail: null,
+                  asset: null,
+                  bytes: null,
+                  lastModified: info.lastModified,
+                  lastAccessed: null,
+                );
               }
               // handle content uri
               return CrossFile(
