@@ -65,7 +65,9 @@ class _ReceiveTabState extends State<ReceiveTab> {
       children: [
         Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: ResponsiveListView.defaultMaxWidth),
+            constraints: BoxConstraints(
+              maxWidth: ResponsiveListView.maxWidthFor(MediaQuery.sizeOf(context).width),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(30),
               child: ColumnListView(

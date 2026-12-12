@@ -5,7 +5,19 @@ import 'package:localsend_app/widget/responsive_builder.dart';
 class ResponsiveListView extends StatelessWidget {
   static const defaultMaxWidth = 600.0;
 
-  final double maxWidth;
+  /// Leaves more room for settings rows and device lists on tablets and desktops.
+  static double maxWidthFor(double availableWidth) {
+    if (availableWidth >= 1000) {
+      return 860;
+    }
+    if (availableWidth >= 700) {
+      return 720;
+    }
+    return defaultMaxWidth;
+  }
+
+  /// When null, the maximum width follows the available window width.
+  final double? maxWidth;
   final ScrollController? controller;
   final EdgeInsets padding;
   final EdgeInsets desktopPadding;
@@ -15,7 +27,7 @@ class ResponsiveListView extends StatelessWidget {
   final IndexedWidgetBuilder? itemBuilder;
 
   const ResponsiveListView.single({
-    this.maxWidth = defaultMaxWidth,
+    this.maxWidth,
     this.controller,
     required this.padding,
     EdgeInsets? tabletPadding,
@@ -27,7 +39,7 @@ class ResponsiveListView extends StatelessWidget {
        itemBuilder = null;
 
   const ResponsiveListView({
-    this.maxWidth = defaultMaxWidth,
+    this.maxWidth,
     this.controller,
     required this.padding,
     EdgeInsets? tabletPadding,
@@ -39,7 +51,7 @@ class ResponsiveListView extends StatelessWidget {
        itemBuilder = null;
 
   const ResponsiveListView.builder({
-    this.maxWidth = defaultMaxWidth,
+    this.maxWidth,
     this.controller,
     required this.padding,
     EdgeInsets? tabletPadding,
@@ -52,13 +64,22 @@ class ResponsiveListView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final resolvedMaxWidth = maxWidth ?? maxWidthFor(constraints.maxWidth);
+        return _buildContent(context, resolvedMaxWidth);
+      },
+    );
+  }
+
+  Widget _buildContent(BuildContext context, double resolvedMaxWidth) {
     if (itemBuilder != null) {
       return Center(
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
+          constraints: BoxConstraints(maxWidth: resolvedMaxWidth),
           child: ResponsiveBuilder(
             builder: (sizingInformation) {
-              final resolvedPadding = sizingInformation.isDesktop ? desktopPadding : padding;
+              final resolvedPadding = sizingInformation.isTabletOrDesktop ? desktopPadding : padding;
               return ListView.builder(
                 controller: controller,
                 padding: resolvedPadding.copyWith(
@@ -76,12 +97,12 @@ class ResponsiveListView extends StatelessWidget {
         controller: controller,
         child: Center(
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth),
+            constraints: BoxConstraints(maxWidth: resolvedMaxWidth),
             child: ResponsiveBuilder(
               builder: (sizingInformation) {
-                final bottom = sizingInformation.isDesktop ? desktopPadding.bottom : padding.bottom;
+                final bottom = sizingInformation.isTabletOrDesktop ? desktopPadding.bottom : padding.bottom;
                 return Padding(
-                  padding: (sizingInformation.isDesktop ? desktopPadding : padding).copyWith(
+                  padding: (sizingInformation.isTabletOrDesktop ? desktopPadding : padding).copyWith(
                     bottom: bottom + getNavBarPadding(context),
                   ),
                   child: Column(
@@ -97,11 +118,11 @@ class ResponsiveListView extends StatelessWidget {
     } else {
       return Center(
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
+          constraints: BoxConstraints(maxWidth: resolvedMaxWidth),
           child: ResponsiveBuilder(
             builder: (sizingInformation) {
               return Padding(
-                padding: sizingInformation.isDesktop ? desktopPadding : padding,
+                padding: sizingInformation.isTabletOrDesktop ? desktopPadding : padding,
                 child: child!,
               );
             },

@@ -110,7 +110,9 @@ class _SendPageState extends State<SendPage> with Refena {
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: ResponsiveListView.defaultMaxWidth),
+              constraints: BoxConstraints(
+                maxWidth: ResponsiveListView.maxWidthFor(MediaQuery.sizeOf(context).width),
+              ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 30),
                 child: Column(

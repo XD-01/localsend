@@ -108,39 +108,45 @@ class _HomePageState extends State<HomePage> with Refena {
       },
       child: ResponsiveBuilder(
         builder: (sizingInformation) {
+          final isLtr = Directionality.of(context) == TextDirection.ltr;
           return Scaffold(
             body: TvSideMenuFocus(
               selectedIndex: vm.currentTab.index,
               menu: sizingInformation.isMobile
                   ? null
-                  : NavigationRail(
-                      selectedIndex: vm.currentTab.index,
-                      onDestinationSelected: (index) => vm.changeTab(HomeTab.values[index]),
-                      extended: sizingInformation.isDesktop,
-                      backgroundColor: Theme.of(context).cardColorWithElevation,
-                      leading: sizingInformation.isDesktop
-                          ? const Column(
-                              children: [
-                                SizedBox(height: 20),
-                                Text(
-                                  'LocalSend',
-                                  style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
-                                  textAlign: TextAlign.center,
-                                ),
-                                SizedBox(height: 20),
-                              ],
-                            )
-                          : null,
-                      destinations: HomeTab.values.map((tab) {
-                        return NavigationRailDestination(
-                          // The initial tab, not the current one: the tab is only set after the first frame.
-                          icon: _RailIcon(icon: tab.icon, autofocus: tab == widget.initialTab),
-                          label: Text(tab.label),
-                        );
-                      }).toList(),
+                  : SafeArea(
+                      left: isLtr,
+                      right: !isLtr,
+                      child: NavigationRail(
+                        selectedIndex: vm.currentTab.index,
+                        onDestinationSelected: (index) => vm.changeTab(HomeTab.values[index]),
+                        extended: sizingInformation.isDesktop,
+                        backgroundColor: Theme.of(context).cardColorWithElevation,
+                        leading: sizingInformation.isDesktop
+                            ? const Column(
+                                children: [
+                                  SizedBox(height: 20),
+                                  Text(
+                                    'LocalSend',
+                                    style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  SizedBox(height: 20),
+                                ],
+                              )
+                            : null,
+                        destinations: HomeTab.values.map((tab) {
+                          return NavigationRailDestination(
+                            // The initial tab, not the current one: the tab is only set after the first frame.
+                            icon: _RailIcon(icon: tab.icon, autofocus: tab == widget.initialTab),
+                            label: Text(tab.label),
+                          );
+                        }).toList(),
+                      ),
                     ),
               page: SafeArea(
-                left: sizingInformation.isMobile,
+                left: sizingInformation.isMobile || !isLtr,
+                right: sizingInformation.isMobile || isLtr,
                 child: Stack(
                   children: [
                     PageView(

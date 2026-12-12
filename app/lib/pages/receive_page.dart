@@ -103,7 +103,9 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
               body: SafeArea(
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: ResponsiveListView.defaultMaxWidth),
+                    constraints: BoxConstraints(
+                      maxWidth: ResponsiveListView.maxWidthFor(MediaQuery.sizeOf(context).width),
+                    ),
                     child: Builder(
                       builder: (context) {
                         final height = MediaQuery.of(context).size.height;
